@@ -133,21 +133,8 @@ void render_game(void) {
     clear_back_buffer();
     
     // Draw game elements to the back buffer
-    if (use_expanded_display) {
-        // Use the expanded 3x3 character display
-        draw_pet_expanded(g_pet.stage, current_animation_frame);
-    } else {
-        // Use standard 2x2 character display
-        switch (g_pet.stage) {
-            case PET_STAGE_EGG: draw_egg(); break;
-            case PET_STAGE_BABY: draw_pet_baby(); break;
-            case PET_STAGE_CHILD: draw_pet_child(); break;
-            case PET_STAGE_TEENAGER: draw_pet_teenager(); break;
-            case PET_STAGE_ADULT: draw_pet_adult(); break;
-            case PET_STAGE_DEAD: draw_pet_dead(); break;
-            default: break;
-        }
-    }
+    // Always use the expanded 3x3 character display for all stages
+    draw_pet_expanded(g_pet.stage);
     
     draw_status_bar();
     draw_action_icons();
