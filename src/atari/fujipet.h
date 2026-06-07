@@ -19,7 +19,6 @@
 
 // Function declarations for Atari-specific graphics
 void init_graphics(void);
-void draw_load_screen(void);
 void wait_for_key_and_clear(void);
 void draw_egg(void);
 void wait_for_vblank(void);
@@ -37,6 +36,7 @@ void draw_action_icons(void);
 void init_double_buffer(void);
 void swap_screen_buffers(void);
 void clear_back_buffer(void);
+void draw_full_screen(void);
 
 // Sound effect functions
 void play_hatch_sound(void);

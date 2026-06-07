@@ -1,13 +1,13 @@
 #include "pet_needs.h"
 #include <stdlib.h>
 
-// Define the array of need names
+// Define the array of need names (max ~10 chars so "NEED: <name>" fits in status bar)
 const char* need_names[TOTAL_NEEDS] = {
-    "Hungry",
-    "Wants to play",
-    "Needs cleaning",
-    "Needs medicine",
-    "Wants attention"
+    "Hungry!",
+    "Play now",
+    "Need bath",
+    "Get meds",
+    "Attention"
 };
 
 // Initialize the current need

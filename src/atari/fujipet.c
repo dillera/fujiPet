@@ -20,10 +20,9 @@
 #define GTIA_PRIOR_NORMAL 0x01 // Normal priority
 
 // System and hardware registers
-#define CHBAS_REG 0x02F4  // Character base register
 #define SDLST_REG 0x0230  // Display list pointer
 #define SDMCTL_REG 0x022F  // DMA control
-#define VBLANK_STATUS 0x0D40B // Vertical blank status
+#define VBLANK_RTCLOK 0x14    // RTCLOK[2]: increments every frame (VBI-driven)
 #define COLOR0_REG 0x02C4   // Background color
 #define COLOR1_REG 0x02C5   // Character luminance
 #define COLOR2_REG 0x02C6   // Character color
@@ -51,9 +50,11 @@ unsigned char animation_delay_counter = 0;
 #define MAX_ANIMATION_FRAMES 2
 #define ANIMATION_DELAY 5
 
-// Function to wait for vertical blank to avoid screen artifacts
-inline void wait_for_vblank(void) {
-    while (!(PEEK(VBLANK_STATUS) & 0x04)) {}
+// Wait for the OS VBI to tick by watching RTCLOK[2] at $14.
+// RTCLOK[2] increments every frame (~60 Hz NTSC / 50 Hz PAL).
+void wait_for_vblank(void) {
+    unsigned char tick = PEEK(VBLANK_RTCLOK);
+    while (PEEK(VBLANK_RTCLOK) == tick) ;
 }
 
 
@@ -64,237 +65,199 @@ void wait_for_key_and_clear(void) {
 
 // Initialize graphics mode and load custom charset
 void init_graphics(void) {
-    // Set graphics mode (e.g., Graphics 2)
-    POKE(87, 18); // Set ANTIC mode
-    load_custom_charset();
     clrscr();
-    POKE(COLOR0_REG, 0x00); // Set character cell background to black
+    POKE(COLOR0_REG, 0x00);
 }
 
-// Debug function to display memory info
-void display_memory_info(void) {
-    char buffer[40];
-    sprintf(buffer, "CHBAS:  $%02X", PEEK(CHBAS_REG));
-    cputsxy(0, 0, buffer);
-    // Custom charset address now managed in pet_tiles.c
-    // cputsxy(0, 1, buffer);
-    sprintf(buffer, "ANIM FRAME: %d", current_animation_frame);
-    cputsxy(0, 2, buffer);
-}
+// Debug function removed for clean runtime display
 
-// Draw an animated egg centered in the big border
+// Draw an animated egg centered in the larger border (cols 3-36, rows 1-15).
 void draw_egg(void) {
-    // Center of 12x12 border is (14,10) for the middle character
-    // We'll draw a 3-char tall egg centered at (14,9)-(14,11)
-    // Use current_animation_frame to alternate 'O' and 'o' for animation
     char egg_char = (current_animation_frame % 2 == 0) ? 'O' : 'o';
-    cputcxy(13, 9, '(');      // Top-left
-    cputcxy(14, 9, egg_char); // Top-center (egg body, animated)
-    cputcxy(15, 9, ')');      // Top-right
-    cputcxy(13, 10, ' ');     // Padding
-    cputcxy(14, 10, egg_char); // Center
-    cputcxy(15, 10, ' ');     // Padding
-    cputcxy(13, 11, '(');     // Bottom-left
-    cputcxy(14, 11, egg_char); // Bottom-center
-    cputcxy(15, 11, ')');     // Bottom-right
+    unsigned char pet_x0 = 18;
+    unsigned char pet_y0 = 7;
+    cputcxy(pet_x0,     pet_y0,     '(');
+    cputcxy(pet_x0 + 1, pet_y0,     egg_char);
+    cputcxy(pet_x0 + 2, pet_y0,     ')');
+    cputcxy(pet_x0,     pet_y0 + 1, '(');
+    cputcxy(pet_x0 + 1, pet_y0 + 1, egg_char);
+    cputcxy(pet_x0 + 2, pet_y0 + 1, ')');
+    cputcxy(pet_x0,     pet_y0 + 2, '(');
+    cputcxy(pet_x0 + 1, pet_y0 + 2, egg_char);
+    cputcxy(pet_x0 + 2, pet_y0 + 2, ')');
 }
 
-// Draw a large 12x12 ATASCII graphics box for the pet
+// Clean single-line box, cols 3-36 rows 1-15 — no decoration, just lines.
 void draw_big_pet_border(void) {
     unsigned char x, y;
-    // ATASCII box-drawing codes (solid lines)
-    const unsigned char ATASCII_HORIZ = 0x12; // 11 0x0B; 
-    const unsigned char ATASCII_VERT  = 0x13; // 12 0x0C; 
-    const unsigned char ATASCII_UL    = 0x11; // 14 0x0E;
-    const unsigned char ATASCII_UR    = 0x05; // 15  0x0F;
-    const unsigned char ATASCII_LL    = 0x1A; // 28 0x1C; 
-    const unsigned char ATASCII_LR    = 0x03; // 29 0x1D;
-    // Box origin (upper-left corner)
-    unsigned char box_x0 = 8;
-    unsigned char box_y0 = 4;
-    unsigned char box_x1 = box_x0 + 11;
-    unsigned char box_y1 = box_y0 + 11;
-    // Top and bottom
+    unsigned char box_x0 = 3,  box_y0 = 1;
+    unsigned char box_x1 = 36, box_y1 = 15;
+
     for (x = box_x0 + 1; x < box_x1; ++x) {
-        cputcxy(x, box_y0, ATASCII_HORIZ);    // Top
-        cputcxy(x, box_y1, ATASCII_HORIZ);    // Bottom
+        cputcxy(x, box_y0, 0x12);
+        cputcxy(x, box_y1, 0x12);
     }
-    // Sides
     for (y = box_y0 + 1; y < box_y1; ++y) {
-        cputcxy(box_x0, y, ATASCII_VERT);     // Left
-        cputcxy(box_x1, y, ATASCII_VERT);     // Right
+        cputcxy(box_x0, y, 0x13);
+        cputcxy(box_x1, y, 0x13);
     }
-    // Corners
-    cputcxy(box_x0, box_y0, ATASCII_UL);
-    cputcxy(box_x1, box_y0, ATASCII_UR);
-    cputcxy(box_x0, box_y1, ATASCII_LL);
-    cputcxy(box_x1, box_y1, ATASCII_LR);
+    cputcxy(box_x0, box_y0, 0x11);
+    cputcxy(box_x1, box_y0, 0x05);
+    cputcxy(box_x0, box_y1, 0x1A);
+    cputcxy(box_x1, box_y1, 0x03);
 }
 
 // Animation functions
 void update_pet_animation(void) {
+    unsigned char delay_threshold;
+    unsigned char pet_active = 0;
+    
+    // Vary animation speed based on pet stage and needs
+    switch (g_pet.stage) {
+        case PET_STAGE_EGG:
+            // Eggs animate slowly
+            delay_threshold = ANIMATION_DELAY * 2;
+            break;
+            
+        case PET_STAGE_BABY:
+            // Babies are energetic and animate faster
+            delay_threshold = ANIMATION_DELAY / 2;
+            break;
+            
+        case PET_STAGE_TEENAGER:
+            // Teenagers show more activity when their needs are low
+            if (g_pet.needs[NEED_HUNGER] < 40 || g_pet.needs[NEED_HAPPINESS] < 40) {
+                delay_threshold = ANIMATION_DELAY / 2;  // Fast when unhappy/hungry
+                pet_active = 1;
+            } else {
+                delay_threshold = ANIMATION_DELAY;      // Normal otherwise
+            }
+            break;
+            
+        case PET_STAGE_DEAD:
+            // Dead pets barely animate
+            delay_threshold = ANIMATION_DELAY * 3;
+            break;
+            
+        default: // Child and adult
+            // Standard animation speed with some variation based on happiness
+            if (g_pet.needs[NEED_HAPPINESS] > 80) {
+                // Happy pets move more energetically
+                delay_threshold = ANIMATION_DELAY - 5;
+            } else if (g_pet.needs[NEED_HUNGER] < 30) {
+                // Hungry pets move less
+                delay_threshold = ANIMATION_DELAY + 10;
+            } else {
+                // Normal animation speed
+                delay_threshold = ANIMATION_DELAY;
+            }
+    }
+    
     // Increment animation delay counter
     animation_delay_counter++;
     
     // Update animation frame when delay counter reaches threshold
-    if (animation_delay_counter >= ANIMATION_DELAY) {
+    if (animation_delay_counter >= delay_threshold) {
         animation_delay_counter = 0;
-        current_animation_frame = (current_animation_frame + 1) % MAX_ANIMATION_FRAMES;
-        load_animation_frame(current_animation_frame);
+        
+        // Active pets cycle through animation frames differently
+        if (pet_active) {
+            // More dynamic animation pattern for active pets
+            current_animation_frame = (current_animation_frame + 2) % MAX_ANIMATION_FRAMES;
+        } else {
+            // Standard animation pattern
+            current_animation_frame = (current_animation_frame + 1) % MAX_ANIMATION_FRAMES;
+        }
+        
+        // Load custom charset updates the tile display
+        load_custom_charset(g_pet.stage);
     }
 }
 
-void load_animation_frame(unsigned char frame_number) {
-    unsigned char *charset = (unsigned char*)0xB000;
-    unsigned char i;
-    wait_for_vblank();
-    // Only ever update codes 128–136 for animation frames
-    switch(g_pet.stage) {
-        case PET_STAGE_EGG:
-            // Egg uses standard charset, nothing to animate
-            break;
-        case PET_STAGE_BABY:
-            if (frame_number == 0) {
-                for (i = 0; i < 8; i++) {
-                    charset[(128 * 8) + i] = frog_child_tile_tl[i];
-                    charset[(129 * 8) + i] = frog_child_tile_tc[i];
-                    charset[(130 * 8) + i] = frog_child_tile_tr[i];
-                    charset[(131 * 8) + i] = frog_child_tile_ml[i];
-                    charset[(132 * 8) + i] = frog_child_tile_mc[i];
-                    charset[(133 * 8) + i] = frog_child_tile_mr[i];
-                    charset[(134 * 8) + i] = frog_child_tile_bl[i];
-                    charset[(135 * 8) + i] = frog_child_tile_bc[i];
-                    charset[(136 * 8) + i] = frog_child_tile_br[i];
-                }
-            } else {
-                for (i = 0; i < 8; i++) {
-                    charset[(128 * 8) + i] = frog_child_tile_tl_f2[i];
-                    charset[(129 * 8) + i] = frog_child_tile_tc[i];
-                    charset[(130 * 8) + i] = frog_child_tile_tr_f2[i];
-                    charset[(131 * 8) + i] = frog_child_tile_ml[i];
-                    charset[(132 * 8) + i] = frog_child_tile_mc[i];
-                    charset[(133 * 8) + i] = frog_child_tile_mr[i];
-                    charset[(134 * 8) + i] = frog_child_tile_bl_f2[i];
-                    charset[(135 * 8) + i] = frog_child_tile_bc[i];
-                    charset[(136 * 8) + i] = frog_child_tile_br_f2[i];
-                }
-            }
-            break;
-        case PET_STAGE_CHILD:
-        case PET_STAGE_TEENAGER:
-        case PET_STAGE_ADULT:
-        case PET_STAGE_DEAD:
-            // All later stages use the same tiles for now
-            for (i = 0; i < 8; i++) {
-                charset[(128 * 8) + i] = frog_child_tile_tl[i];
-                charset[(129 * 8) + i] = frog_child_tile_tc[i];
-                charset[(130 * 8) + i] = frog_child_tile_tr[i];
-                charset[(131 * 8) + i] = frog_child_tile_ml[i];
-                charset[(132 * 8) + i] = frog_child_tile_mc[i];
-                charset[(133 * 8) + i] = frog_child_tile_mr[i];
-                charset[(134 * 8) + i] = frog_child_tile_bl[i];
-                charset[(135 * 8) + i] = frog_child_tile_bc[i];
-                charset[(136 * 8) + i] = frog_child_tile_br[i];
-            }
-            break;
-            
-        default:
-            break;
-    }
+// Draw border + icons once; call this on startup and stage transitions.
+void draw_full_screen(void) {
+    clrscr();
+    draw_big_pet_border();
+    draw_action_icons();
 }
 
 // Draw an expanded pet using 3x3 character grid
 void draw_pet_expanded(PetStage stage) {
-    unsigned char pet_x0 = 13;
-    unsigned char pet_y0 = 8;
+    unsigned char pet_x0 = 18;  // centered in cols 3-36
+    unsigned char pet_y0 = 7;   // centered in rows 1-15
+    unsigned int scr;
+    unsigned int row0, row1, row2;
 
-    // Draw the new large ATASCII border
     draw_big_pet_border();
-    
-    // Background color is now set by set_background_for_stage() before this is called.
+
     if (stage == PET_STAGE_EGG) {
         draw_egg();
-    } else if (stage == PET_STAGE_DEAD) {
-        // Dead pet - an 'X' with a simple animation, centered like the living pet
-        // Top row
-        cputcxy(pet_x0,     pet_y0,     '\\');  // Top-left (escaped backslash)
-        cputcxy(pet_x0 + 1, pet_y0,     ' ');   // Top-center
-        cputcxy(pet_x0 + 2, pet_y0,     '/');   // Top-right
-        
-        // Middle row
-        cputcxy(pet_x0,     pet_y0 + 1, ' ');    // Middle-left
-        cputcxy(pet_x0 + 1, pet_y0 + 1, (current_animation_frame % 2 == 0) ? 'X' : 'x'); // Middle-center with animation
-        cputcxy(pet_x0 + 2, pet_y0 + 1, ' ');    // Middle-right
-        
-        // Bottom row
-        cputcxy(pet_x0,     pet_y0 + 2, '/');    // Bottom-left
-        cputcxy(pet_x0 + 1, pet_y0 + 2, ' ');    // Bottom-center
-        cputcxy(pet_x0 + 2, pet_y0 + 2, '\\');  // Bottom-right (escaped backslash)
     } else {
-        // Use our custom character codes for the pet (always 128–136)
-        // Center 3x3 pet in the 12x12 box
-        // Top row
-        cputcxy(pet_x0,     pet_y0,     128);  // Top-left
-        cputcxy(pet_x0 + 1, pet_y0,     129);  // Top-center
-        cputcxy(pet_x0 + 2, pet_y0,     130);  // Top-right
-        // Middle row
-        cputcxy(pet_x0,     pet_y0 + 1, 131); // Middle-left
-        cputcxy(pet_x0 + 1, pet_y0 + 1, 132); // Middle-center
-        cputcxy(pet_x0 + 2, pet_y0 + 1, 133); // Middle-right
-        // Bottom row
-        cputcxy(pet_x0,     pet_y0 + 2, 134); // Bottom-left
-        cputcxy(pet_x0 + 1, pet_y0 + 2, 135); // Bottom-center
-        cputcxy(pet_x0 + 2, pet_y0 + 2, 136); // Bottom-right
+        /* Write screen codes directly to screen RAM to bypass cc65 ATASCII conversion.
+           CUSTOM_CHAR_START (96) → charset positions 96-104 (ROM 'a'-'i' area). */
+        scr = (unsigned int)OS.savmsc;
+        row0 = scr + (unsigned int)pet_y0 * 40U;
+        row1 = row0 + 40U;
+        row2 = row1 + 40U;
+        POKE(row0 + pet_x0,     CUSTOM_CHAR_START + 0);
+        POKE(row0 + pet_x0 + 1, CUSTOM_CHAR_START + 1);
+        POKE(row0 + pet_x0 + 2, CUSTOM_CHAR_START + 2);
+        POKE(row1 + pet_x0,     CUSTOM_CHAR_START + 3);
+        POKE(row1 + pet_x0 + 1, CUSTOM_CHAR_START + 4);
+        POKE(row1 + pet_x0 + 2, CUSTOM_CHAR_START + 5);
+        POKE(row2 + pet_x0,     CUSTOM_CHAR_START + 6);
+        POKE(row2 + pet_x0 + 1, CUSTOM_CHAR_START + 7);
+        POKE(row2 + pet_x0 + 2, CUSTOM_CHAR_START + 8);
     }
 }
 
 // Sound effect functions for each lifecycle stage transition
 void play_hatch_sound(void) {
     volatile long i;
-    POKE(AUDF1, 80);    // Frequency (higher value = lower tone)
-    POKE(AUDC1, 0xA2);  // Pure tone, medium volume
-    POKE(AUDCTL, 0);    // Audio control
-    for (i=0; i<2000; ++i) ; 
-    POKE(AUDC1, 0);     // Silence
+    POKE(AUDCTL, 0);        // Set clock mode first (64 kHz base)
+    POKE(AUDF1, 80);        // ~790 Hz
+    POKE(AUDC1, 0xAC);      // Square wave ($A), volume 12 ($C)
+    for (i=0; i<3000; ++i) ;
+    POKE(AUDC1, 0);
 }
 
 void play_baby_to_child_sound(void) {
     volatile long i;
-    POKE(AUDF1, 60);    // Higher tone than hatch
-    POKE(AUDC1, 0xA6);  // Pure tone, medium volume
-    POKE(AUDCTL, 0);    // Audio control
-    for (i=0; i<2000; ++i) ; 
-    POKE(AUDC1, 0);     // Silence
+    POKE(AUDCTL, 0);
+    POKE(AUDF1, 60);        // ~1050 Hz
+    POKE(AUDC1, 0xAC);      // Square wave, volume 12
+    for (i=0; i<2500; ++i) ;
+    POKE(AUDC1, 0);
 }
 
 void play_child_to_teen_sound(void) {
     volatile long i;
-    POKE(AUDF1, 40);    // Even higher tone 
-    POKE(AUDC1, 0xA8);  // Pure tone, medium-high volume
-    POKE(AUDCTL, 0);    // Audio control
-    for (i=0; i<2000; ++i) ; 
-    POKE(AUDC1, 0);     // Silence
+    POKE(AUDCTL, 0);
+    POKE(AUDF1, 40);        // ~1568 Hz
+    POKE(AUDC1, 0xAC);      // Square wave, volume 12
+    for (i=0; i<2500; ++i) ;
+    POKE(AUDC1, 0);
 }
 
 void play_teen_to_adult_sound(void) {
     volatile long i;
-    POKE(AUDF1, 20);    // High celebratory tone
-    POKE(AUDC1, 0xAA);  // Pure tone, high volume
-    POKE(AUDCTL, 0);    // Audio control
-    for (i=0; i<2000; ++i) ; 
-    POKE(AUDC1, 0);     // Silence
+    POKE(AUDCTL, 0);
+    POKE(AUDF1, 20);        // ~3047 Hz
+    POKE(AUDC1, 0xAC);      // Square wave, volume 12
+    for (i=0; i<2000; ++i) ;
+    POKE(AUDC1, 0);
 }
 
 void play_death_sound(void) {
-    volatile long i, j;
-    // Descending tones
-    for (j = 20; j < 120; j += 10) {
-        POKE(AUDF1, j);     // Decreasing tone
-        POKE(AUDC1, 0xA6);  // Pure tone, medium volume
-        POKE(AUDCTL, 0);    // Audio control
-        for (i=0; i<500; ++i) ; 
+    volatile long i;
+    unsigned char j;    // unsigned char is fine; AUDF is 8-bit
+    POKE(AUDCTL, 0);
+    for (j = 20; j < 180; j += 10) {   // Increasing AUDF = falling pitch
+        POKE(AUDF1, j);
+        POKE(AUDC1, 0xA8);  // Square wave, volume 8 (somber)
+        for (i=0; i<800; ++i) ;
     }
-    POKE(AUDC1, 0);     // Silence
+    POKE(AUDC1, 0);
 }
 
 // Function to set background color based on lifecycle stage
@@ -344,26 +307,116 @@ extern Pet g_pet;
 
 void draw_status_bar(void) {
     char buf[40];
-    unsigned char i; // Declare variables at the beginning of the function
+    unsigned char i, bar_length, value;
+    unsigned char current_need;
     
-    // Draw a line to separate status area
-    for (i = 0; i < 40; i++) {
-        cputcxy(i, 20, '-');
+    // Draw a decorative border to separate status area
+    cputcxy(0, 20, 0x11);  // Left corner
+    for (i = 1; i < 39; i++) {
+        // Use alternating characters for a more decorative border
+        cputcxy(i, 20, (i % 2) ? 0x12 : '-');
+    }
+    cputcxy(39, 20, 0x05); // Right corner
+    
+    // Display pet name and stage — fixed-width so leftovers don't persist
+    sprintf(buf, "PET: %-8s", pet_stage_name(g_pet.stage));
+    cputsxy(1, 21, buf);
+    
+    // Display age with clock icon
+    sprintf(buf, "AGE: %3u days", g_pet.age / 100); // Normalized age display
+    cputsxy(22, 21, buf);
+    
+    // Display needs as graphical bars
+    // Hunger bar (0-10 scale)
+    cputsxy(1, 22, "HUNGER: ");
+    value = g_pet.needs[NEED_HUNGER] / 10; // Scale to 0-10
+    bar_length = value > 10 ? 10 : value;
+    
+    for (i = 0; i < 10; i++) {
+        if (i < bar_length) {
+            // Filled bar segments
+            cputcxy(9 + i, 22, 0x00); // Heart or block character
+        } else {
+            // Empty bar segments
+            cputcxy(9 + i, 22, '.');
+        }
     }
     
-    // Display tick count
-    sprintf(buf, "Tick: %2u", g_tick_count); // Fixed width to align properly
-    cputsxy(0, 21, buf);
+    // Happiness bar (0-10 scale)
+    cputsxy(22, 22, "HAPPY: ");
+    value = g_pet.needs[NEED_HAPPINESS] / 10; // Scale to 0-10
+    bar_length = value > 10 ? 10 : value;
     
-    // Display current stage
-    sprintf(buf, "Stage: %s", pet_stage_name(g_pet.stage));
-    cputsxy(0, 22, buf);
+    for (i = 0; i < 10; i++) {
+        if (i < bar_length) {
+            // Filled bar segments
+            cputcxy(29 + i, 22, '*'); // Star character
+        } else {
+            // Empty bar segments
+            cputcxy(29 + i, 22, '.');
+        }
+    }
     
-    // Display current need
-    sprintf(buf, "Need: %s", get_current_need_name());
-    cputsxy(0, 23, buf);
+    // Display health and cleanliness
+    cputsxy(1, 23, "HEALTH: ");
+    value = g_pet.needs[NEED_HEALTH] / 10; // Scale to 0-10
+    bar_length = value > 10 ? 10 : value;
+    
+    for (i = 0; i < 10; i++) {
+        if (i < bar_length) {
+            cputcxy(9 + i, 23, '+'); // Plus sign for health
+        } else {
+            cputcxy(9 + i, 23, '.');
+        }
+    }
+    
+    // Fixed-width need name (max 10 chars) so no leftover text
+    sprintf(buf, "NEED: %-10s", get_current_need_name());
+    cputsxy(22, 23, buf);
+    
+    // Check if pet has any pressing needs (any need below threshold)
+    current_need = 0xFF; // No need by default
+    for (i = 0; i < MAX_NEEDS; i++) {
+        if (g_pet.needs[i] < 40) { // Arbitrary threshold
+            current_need = i;
+            break;
+        }
+    }
+    
+    // Add animated attention indicator if there's a pressing need
+    if (current_need != 0xFF) {
+        // Use animation tick to flash an indicator
+        if (g_tick_count % 2) {
+            cputcxy(20, 23, '!');
+        } else {
+            cputcxy(20, 23, ' ');
+        }
+    }
 }
 
 void draw_action_icons(void) {
-    // TODO: Draw action icons and highlight selected
+    unsigned char base_y = 17;
+    // 5 icons evenly spaced: centers at cols 4, 12, 20, 28, 36
+    cputcxy( 4, base_y, 'F');  cputsxy( 2, base_y+1, "FEED");
+    cputcxy(12, base_y, 'P');  cputsxy(10, base_y+1, "PLAY");
+    cputcxy(20, base_y, 'C');  cputsxy(17, base_y+1, "CLEAN");
+    cputcxy(28, base_y, '+');  cputsxy(26, base_y+1, "MEDS");
+    cputcxy(36, base_y, '!');  cputsxy(33, base_y+1, "DISCIP");
+
+    // Arrow on the most urgent need
+    {
+        unsigned char i;
+        unsigned char lowest = 0xFF;
+        unsigned char idx = 0;
+        const unsigned char icon_x[5] = {4, 12, 20, 28, 36};
+        for (i = 0; i < MAX_NEEDS; i++) {
+            if (g_pet.needs[i] < lowest) {
+                lowest = g_pet.needs[i];
+                idx = i;
+            }
+        }
+        if (lowest < 40 && idx < 5) {
+            cputcxy(icon_x[idx] - 1, base_y, '>');
+        }
+    }
 }

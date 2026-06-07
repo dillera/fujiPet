@@ -34,6 +34,9 @@ typedef struct {
 // Global pet variable
 extern Pet g_pet;
 
+// Animation frame counter (0 or 1)
+extern unsigned char current_animation_frame;
+
 // Function Prototypes
 void init_game(void);
 void update_game(void);
